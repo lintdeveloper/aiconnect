@@ -7,6 +7,7 @@
 // sends no byte for 5 minutes ends the call (providerSilence.ts).
 
 import { refusalCodeOf } from '../failures.ts';
+import { untilStopped } from '../untilStopped.ts';
 import type { ChatRequest, ChatResponse, ProviderSession } from '../types.ts';
 import { WalletRequestError } from '../walletProvider.ts';
 import { AnswerAssembly, requestBody } from './openAiWire.ts';
@@ -140,11 +141,13 @@ async function send({ config, request, silence }: ChatCall, headers: Record<stri
 }
 
 async function answered(call: ChatCall): Promise<Response> {
-  const { config } = call;
-  let sent = await config.credential();
+  const { config, request } = call;
+  // A renewal keeps running once the visitor stops, since the gateway may already have spent the refresh token it
+  // carries, and saves what it gets; the question stops waiting for it.
+  let sent = await untilStopped(config.credential(), request.signal);
   let response = await send(call, bearerOf(sent));
   if (response.status === 401) {
-    const renewed = await config.renew();
+    const renewed = await untilStopped(config.renew(), request.signal);
     if (renewed) {
       await response.body?.cancel().catch(() => undefined);
       sent = renewed;
